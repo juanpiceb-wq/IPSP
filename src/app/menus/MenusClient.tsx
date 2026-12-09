@@ -5,6 +5,7 @@ import { useMemo,useState } from "react";
 import { useRouter } from "next/navigation";
 import { actionDeleteMenu } from "@/app/actions";
 import { exportMenuPdf } from "@/lib/exportMenuPdf";
+import { exportMenuPoster } from "@/lib/exportMenuPoster";
 import { exportComedorExcel } from "@/lib/exportComedorExcel";
 import { buildZoneBlocks, previousSource } from "@/lib/zoneBlocks";
 import { STATUS_LABEL } from "@/lib/types";
@@ -38,7 +39,8 @@ export default function MenusClient({menus,allMenus,catalog,generalAdmin}:{menus
   const allVisibleSelected=menus.length>0&&menus.every(m=>selected.includes(m.id));
   const toggle=(id:string)=>setSelected(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]);
   const toggleAll=()=>setSelected(prev=>allVisibleSelected?prev.filter(id=>!menus.some(m=>m.id===id)):Array.from(new Set([...prev,...menus.map(m=>m.id)])));
-  async function exportSelected(includeOperationalPortions:boolean){
+  /** menu / porciones: PDF habitual. cartelera / cocina: hoja A4 con formato de cartelera. */
+  async function exportSelected(kind:"menu"|"porciones"|"cartelera"|"cocina"){
     if(!selectedMenus.length)return;
     setExporting(true);
     try{
@@ -51,7 +53,9 @@ export default function MenusClient({menus,allMenus,catalog,generalAdmin}:{menus
       });
       for(let i=0;i<ready.length;i++){
         const m=ready[i];
-        exportMenuPdf({items:m.items,catalog,year:m.year,previous:previousSource(allMenus,m),week:m.week_number,parity:m.parity,campId:m.camp_id,diners:m.diners,start:m.actual_start_date,end:m.actual_end_date,arrival:m.supply_arrival_weekday,includeOperationalPortions});
+        const input={items:m.items,catalog,year:m.year,previous:previousSource(allMenus,m),week:m.week_number,parity:m.parity,campId:m.camp_id,diners:m.diners,start:m.actual_start_date,end:m.actual_end_date,arrival:m.supply_arrival_weekday};
+        if(kind==="cartelera"||kind==="cocina")exportMenuPoster(input,kind);
+        else exportMenuPdf({...input,includeOperationalPortions:kind==="porciones"});
         if(i<ready.length-1)await new Promise(resolve=>setTimeout(resolve,180));
       }
       if(missing.length)alert(`No se generaron PDFs vacíos. Estos menús no llegaron con items cargados:\n\n${missing.join("\n")}\n\nRecargue la página y vuelva a intentar.`);
@@ -61,7 +65,7 @@ export default function MenusClient({menus,allMenus,catalog,generalAdmin}:{menus
     <div className="surface flex flex-wrap items-center gap-3 p-3">
       <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-navy-900"><input type="checkbox" checked={allVisibleSelected} onChange={toggleAll}/><span>Seleccionar todos los visibles</span></label>
       <span className="text-xs text-muted">{selected.length} seleccionado{selected.length===1?"":"s"}</span>
-      <div className="ml-auto flex flex-wrap gap-2"><button className="btn-ghost btn-sm" disabled={!selectedMenus.length||exporting} onClick={()=>exportSelected(false)}>{exporting?"Descargando…":"PDFs menú"}</button><button className="btn-ghost btn-sm" disabled={!selectedMenus.length||exporting} onClick={()=>exportSelected(true)}>{exporting?"Descargando…":"PDFs + porciones"}</button><button className="btn-primary btn-sm" disabled={!selectedMenus.length||exporting} onClick={exportExcelZones}>{exporting?"Descargando…":"Excel COMEDOR (por zona)"}</button></div>
+      <div className="ml-auto flex flex-wrap gap-2"><button className="btn-ghost btn-sm" disabled={!selectedMenus.length||exporting} onClick={()=>exportSelected("menu")}>{exporting?"Descargando…":"PDFs menú"}</button><button className="btn-ghost btn-sm" disabled={!selectedMenus.length||exporting} onClick={()=>exportSelected("porciones")}>{exporting?"Descargando…":"PDFs + porciones"}</button><button className="btn-ghost btn-sm" title="Una hoja A4 por menú para la cartelera del comedor: solo el nombre de cada plato." disabled={!selectedMenus.length||exporting} onClick={()=>exportSelected("cartelera")}>{exporting?"Descargando…":"Cartelera A4"}</button><button className="btn-ghost btn-sm" title="Una hoja A4 por menú para cocina: plato, proteína y porción por persona." disabled={!selectedMenus.length||exporting} onClick={()=>exportSelected("cocina")}>{exporting?"Descargando…":"Cocina A4"}</button><button className="btn-primary btn-sm" disabled={!selectedMenus.length||exporting} onClick={exportExcelZones}>{exporting?"Descargando…":"Excel COMEDOR (por zona)"}</button></div>
     </div>
     <div className="surface flex flex-wrap items-center gap-3 p-3">
       <span className="text-sm font-medium text-navy-900">Seleccionar por zona</span>

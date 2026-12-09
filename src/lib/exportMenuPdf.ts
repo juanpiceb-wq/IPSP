@@ -5,7 +5,7 @@ import { buildCalendarWeek, calendarRange } from "./calendarWeek";
 import type { WeekMenuSource } from "./calendarWeek";
 import type { Catalog, MainService, MenuItem, Parity, Weekday } from "./types";
 
-interface ExportMenuPdfInput {
+export interface ExportMenuPdfInput {
   items: MenuItem[];
   catalog: Catalog;
   year: number;
@@ -26,7 +26,7 @@ interface ExportMenuPdfInput {
 type PdfColor = [number, number, number];
 const PAGE_W=841.89,PAGE_H=595.28,MARGIN_X=24,TOP=28,BOTTOM=24,FIRST_COL=82,DAY_COL=(PAGE_W-MARGIN_X*2-FIRST_COL)/7;
 const NAVY:PdfColor=[11,46,79],BLUE:PdfColor=[28,127,196],PALE:PdfColor=[234,243,251],GRID:PdfColor=[211,222,232],INK:PdfColor=[27,36,48],MUTED:PdfColor=[90,108,122],WHITE:PdfColor=[255,255,255];
-const OPERATIONAL_PORTIONS:Record<string,string>={"atun":"6 latas x 10 pers","camaron":"No definido","carne-molida":"100 g x pers","chorizo":"1 unidad/persona","chuleta-cerdo":"1 chuleta/persona","costilla-res":"110 g x pers","cuero-cerdo":"100 g x pers","estofado-res":"200 g x pers","fritada":"220 g x pers","hamburguesa-res":"1 hamburguesa/persona","hueso-carnudo":"100 g x pers","huevo":"2 huevos/persona","lomo-cerdo":"200 g x pers","pata-res":"110 g x pers","pollo":"1 pollo / 10 personas","sardina":"6 latas x 10 pers","tilapia":"1 filete/persona (maestro)","hamburguesa-camaron":"1 unidad/persona"};
+export const OPERATIONAL_PORTIONS:Record<string,string>={"atun":"6 latas x 10 pers","camaron":"No definido","carne-molida":"100 g x pers","chorizo":"1 unidad/persona","chuleta-cerdo":"1 chuleta/persona","costilla-res":"110 g x pers","cuero-cerdo":"100 g x pers","estofado-res":"200 g x pers","fritada":"220 g x pers","hamburguesa-res":"1 hamburguesa/persona","hueso-carnudo":"100 g x pers","huevo":"2 huevos/persona","lomo-cerdo":"200 g x pers","pata-res":"110 g x pers","pollo":"1 pollo / 10 personas","sardina":"6 latas x 10 pers","tilapia":"1 filete/persona (maestro)","hamburguesa-camaron":"1 unidad/persona"};
 interface MenuPdfRow{kind:"section"|"data";label:string;values?:string[]}
 
 export function exportMenuPdf(input:ExportMenuPdfInput){const bytes=buildMenuPdf(input);const blob=new Blob([bytes.slice().buffer as ArrayBuffer],{type:"application/pdf"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;const scopeName=input.campName??input.catalog.camps.find(c=>c.id===input.campId)?.name??input.campId;const suffix=input.includeOperationalPortions?" con porciones":"";a.download=`Menu ${safeFileName(scopeName)} Semana ${input.week}${suffix}.pdf`;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url)}

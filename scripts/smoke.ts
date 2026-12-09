@@ -5,7 +5,23 @@ import { finalizeMenu } from "../src/lib/menuFinalizer";
 import { buildSharedEligibleSlots, lastDayProteins, planFeasibleMenu, previousWeekMenu } from "../src/lib/sharedPlanning";
 import { projectSharedItems } from "../src/lib/sharedWeek";
 import { cyclePosition, parityOfWeek, projectWeekday } from "../src/lib/rules";
+import { buildMenuPosterPdf, menuPosterFit } from "../src/lib/exportMenuPoster";
+import type { ExportMenuPdfInput } from "../src/lib/exportMenuPdf";
 import type { Weekday } from "../src/lib/types";
+
+/** Hojas A4 de cartelera y de cocina: la semana completa debe caber en una sola página. Solo avisa; no detiene la compilación. */
+function checkPosters(input:ExportMenuPdfInput,label:string){
+  try{
+    const sizes:string[]=[];
+    for(const version of ["cartelera","cocina"] as const){
+      const fit=menuPosterFit(input,version);
+      const bytes=buildMenuPosterPdf(input,version);
+      if(!fit.fits||bytes.length<1000)console.warn(`[smoke] AVISO ${label}: la hoja A4 de ${version} no cabe completa en una página.`);
+      sizes.push(`${version}=${fit.fontSize}pt`);
+    }
+    console.log(`[smoke] OK ${label} hojas A4 ${sizes.join(" ")}`);
+  }catch(err){console.warn(`[smoke] AVISO ${label}: no se pudo armar la hoja A4 (${err instanceof Error?err.message:String(err)}).`)}
+}
 
 /** La proyección entre recepciones deja el domingo fijo, conserva el orden del resto y es reversible. */
 function checkProjection(){
@@ -64,6 +80,7 @@ async function main(){
       if(result.metrics.mainCount!==21||result.metrics.soupCount!==6)throw new Error(`Smoke week=${week} arrival=${arrival}: structure ${result.metrics.mainCount}/21 mains, ${result.metrics.soupCount}/6 soups.`);
       checked++;
       console.log(`[smoke] OK week=${week} parity=${parity} arrival=${arrival} mains=21 soups=6 warnings=${result.metrics.warnings}`);
+      checkPosters({items,catalog,year:2026,week,parity,campId:camp.id,diners:camp.diners_default,start:null,end:null,arrival,previous:{year:2026,week:week-1,arrival,items}},`week=${week} arrival=${arrival}`);
     }
   }
   console.log(`[smoke] deterministic production architecture passed ${checked} scenarios`);
