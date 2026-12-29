@@ -35,12 +35,17 @@ export class SupabaseRepo implements Repo {
     const {data,error}=await q;throwIf(error);const ids=(data??[]).map(m=>m.id);if(!ids.length)return[];
     const allItems:Record<string,unknown>[]=[];
     const PAGE_SIZE=1000;
-    for(let from=0;;from+=PAGE_SIZE){
-      const {data:page,error:e2}=await this.db.from("menu_items").select("*").in("weekly_menu_id",ids).order("id",{ascending:true}).range(from,from+PAGE_SIZE-1);
-      throwIf(e2);
-      const rows=(page??[]) as Record<string,unknown>[];
-      allItems.push(...rows);
-      if(rows.length<PAGE_SIZE)break;
+    // Los ids viajan en la URL de la consulta: se piden por tandas para que no crezca con cada semana guardada.
+    const ID_BATCH=100;
+    for(let start=0;start<ids.length;start+=ID_BATCH){
+      const batch=ids.slice(start,start+ID_BATCH);
+      for(let from=0;;from+=PAGE_SIZE){
+        const {data:page,error:e2}=await this.db.from("menu_items").select("*").in("weekly_menu_id",batch).order("id",{ascending:true}).range(from,from+PAGE_SIZE-1);
+        throwIf(e2);
+        const rows=(page??[]) as Record<string,unknown>[];
+        allItems.push(...rows);
+        if(rows.length<PAGE_SIZE)break;
+      }
     }
     const byMenu=new Map<string,MenuItem[]>();for(const row of allItems){const menuId=String(row.weekly_menu_id);const arr=byMenu.get(menuId)??[];arr.push(rowToItem(row));byMenu.set(menuId,arr);}
     return(data??[]).map(m=>({...m as WeeklyMenu,items:byMenu.get(m.id)??[]}));

@@ -10,6 +10,7 @@
   WeeklyMenu,
 } from "../types";
 import { RULES, cyclePosition, firstUsablePosition } from "../rules";
+import { weekSerial } from "../dates";
 
 export interface HistoryIndex {
   recipeAgo: Map<string, number>;
@@ -20,8 +21,9 @@ export interface HistoryIndex {
   weeksAnalyzed: number;
 }
 
+/** Semanas corridas: la diferencia entre dos índices es la distancia real en semanas, también al cambiar de año. */
 export function weekIndex(year: number, week: number) {
-  return year * 53 + week;
+  return weekSerial(year, week);
 }
 
 export function buildHistoryIndex(

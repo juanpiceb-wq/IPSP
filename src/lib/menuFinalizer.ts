@@ -6,6 +6,12 @@ import { mainAllowsSalad, saladAllowedForMain } from "./salads";
 import type { ProteinSlot } from "./proteinPlanner";
 
 export type EligibleSlot={weekday:number;service:string;component:string;ids:string[]};
+/**
+ * Tope de pasos de cada búsqueda de preparaciones. Si un reparto de proteínas no cierra dentro del tope
+ * se descarta y se prueba otro: así una combinación difícil no deja colgada la generación.
+ */
+const SEARCH_STEP_LIMIT=40000;
+const SEARCH_LIMIT_MESSAGE="La búsqueda de preparaciones superó el tope de pasos para este reparto de proteínas.";
 export type RecipePreference={weekday:number;service:MainService;component:"main"|"soup";recipe_id:string;salad_recipe_id?:string|null};
 
 /**
@@ -92,8 +98,10 @@ function solveMains(
     n-=(r.difficulty??1)*20;
     return n;
   };
+  let steps=0;
   const solve=(i:number):boolean=>{
     if(i===slots.length)return true;
+    if(++steps>SEARCH_STEP_LIMIT)throw new Error(SEARCH_LIMIT_MESSAGE);
     const slot=slots[i];
     const options=[...slot.recipes].sort((a,b)=>score(slot,b)-score(slot,a)||a.name.localeCompare(b.name,"es"));
     for(const r of options){
@@ -163,8 +171,10 @@ function solveSoups(
     if(!r.primary_protein_id)n+=20;
     return n;
   };
+  let steps=0;
   const solve=(i:number):boolean=>{
     if(i===slots.length)return [...soupTargets].every(([pid,target])=>(counts.get(pid)??0)===target);
+    if(++steps>SEARCH_STEP_LIMIT)throw new Error(SEARCH_LIMIT_MESSAGE);
     const slot=slots[i];const options=[...slot.recipes].sort((a,b)=>score(slot,b)-score(slot,a)||a.name.localeCompare(b.name,"es"));
     for(const r of options){if(!canUse(slot,r))continue;selected.set(slot.key,r);used.add(r.id);const pid=r.primary_protein_id;if(pid&&soupTargets.has(pid))counts.set(pid,(counts.get(pid)??0)+1);
       if(feasible()&&solve(i+1))return true;

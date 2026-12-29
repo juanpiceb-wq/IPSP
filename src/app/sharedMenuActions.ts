@@ -11,7 +11,7 @@ import type { Camp, MenuItem, MenuStatus, Weekday, WeeklyMenu } from "@/lib/type
 
 export async function actionGenerateShared(req: GenerateRequest): Promise<GenerateResponse> {
   const repo = getRepo();
-  const [catalog, menus] = await Promise.all([repo.getCatalog(), repo.listMenus({ year: req.year })]);
+  const [catalog, menus] = await Promise.all([repo.getCatalog(), repo.listMenus()]);
   const template = selectWeekTemplate(menus, req.year, req.week);
   if (!template) return actionGenerate(req);
 
@@ -45,7 +45,7 @@ export async function actionGenerateShared(req: GenerateRequest): Promise<Genera
 
 export async function actionGenerateBulkShared(req: { year: number; week: number; campIds: string[]; seed?: string }) {
   const repo = getRepo();
-  const [catalog, history] = await Promise.all([repo.getCatalog(), repo.listMenus({ year: req.year })]);
+  const [catalog, history] = await Promise.all([repo.getCatalog(), repo.listMenus()]);
   const camps = req.campIds.map((id) => catalog.camps.find((c) => c.id === id)).filter((c): c is Camp => !!c && c.active);
   if (!camps.length) throw new Error("Seleccione al menos un campamento activo.");
   const base = camps[0];
@@ -99,7 +99,7 @@ interface SaveSharedInput {
 
 export async function actionSaveSharedMenu(menu: SaveSharedInput): Promise<string> {
   const repo = getRepo();
-  const [catalog, menus] = await Promise.all([repo.getCatalog(), repo.listMenus({ year: menu.year })]);
+  const [catalog, menus] = await Promise.all([repo.getCatalog(), repo.listMenus()]);
   const activeCamps = catalog.camps.filter((c) => c.active);
   if (!activeCamps.length) throw new Error("No hay campamentos activos.");
 

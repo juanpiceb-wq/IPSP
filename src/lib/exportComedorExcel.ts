@@ -92,7 +92,7 @@ export async function buildComedorWorkbook(blocks: ComedorBlock[], catalog: Cata
       row.height = 37.5;
       const values: (string | Date | { formula: string; result: number } | null)[] = [
         block.zoneName.toUpperCase(),
-        { formula: `IF(C${rowIndex}<>"",_xlfn.ISOWEEKNUM(C${rowIndex}),"")`, result: block.current.week },
+        { formula: `IF(C${rowIndex}<>"",WEEKNUM(C${rowIndex}+7-WEEKDAY(C${rowIndex},2),2),"")`, result: block.current.week },
         excelDate(day.date),
         DAY_NAMES[day.weekday],
         comedorCellText(day, "breakfast", "main", catalog),
