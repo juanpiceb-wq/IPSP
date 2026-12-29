@@ -19,8 +19,6 @@ export function buildExactProteinPlan(args:{
   seed?:string;
 }):ProteinSlot[]{
  const rng=args.seed?makeRng(args.seed):null;
- const tie=new Map<string,number>();
- const tieKey=(k:string)=>{if(!rng)return 0;if(!tie.has(k))tie.set(k,rng());return tie.get(k)!;};
  const {catalog,parity,arrival,eligibleBySlot}=args;
  const arrivals=args.arrivals??[];
  const blockedFirstDay=new Set((args.previousLastDayProteins??[]).filter(p=>p!=="huevo"&&p!=="pollo"));
@@ -44,105 +42,110 @@ export function buildExactProteinPlan(args:{
  if(slots.length!==21) throw new Error(`Se esperaban 21 espacios de platos fuertes y se encontraron ${slots.length}.`);
  for(const s of slots) if(!s.proteins.length) throw new Error(`No hay proteína elegible para weekday=${s.weekday}, service=${s.service}.`);
 
+ const SERVICES:MainService[]=["breakfast","lunch","dinner"];
+ const DAYS=[0,1,2,3,4,5,6] as Weekday[];
  const cycle=cycleOrder(arrival);
  const firstCycleDay=cycle[0];
  const lastCycleDay=cycle[6];
- const pos=new Map(cycle.map((d,i)=>[d,i]));
- slots.sort((a,b)=>a.proteins.length-b.proteins.length || (pos.get(a.weekday)??0)-(pos.get(b.weekday)??0) || tieKey(`s|${a.weekday}|${a.service}`)-tieKey(`s|${b.weekday}|${b.service}`));
- const remaining=new Map(targets);
- const assigned=new Map<string,string>();
- const dayProteins=new Map<Weekday,Set<string>>();
- const dayOrigins=new Map<Weekday,Map<string,number>>();
- let porkExceptionUsed=0;
+ const allowed=new Map(slots.map(s=>[`${s.weekday}|${s.service}`,new Set(s.proteins)]));
+ const near=(a:Weekday,b:Weekday)=>a!==b&&sharedCycleDistance(a,b,arrival,arrivals)<=RULES.MIN_PROTEIN_GAP_DAYS;
+ const isPork=(pid:string)=>pid!=="chorizo"&&proteinById.get(pid)?.origin==="cerdo";
 
- const adjacent=(pid:string,day:Weekday)=>{
-   if(pid==="huevo") return false;
-   for(const [key,other] of assigned){
-     if(other!==pid) continue;
-     const otherDay=Number(key.split("|")[0]) as Weekday;
-     if(sharedCycleDistance(otherDay,day,arrival,arrivals)<=RULES.MIN_PROTEIN_GAP_DAYS) return true;
-   }
-   return false;
- };
- const chickenOnFirstDay=()=>[...assigned.entries()].some(([key,pid])=>pid==="pollo"&&Number(key.split("|")[0])===firstCycleDay);
- const existingPorkService=(day:Weekday):MainService|null=>{
-   for(const [key,pid] of assigned){
-     const [d,service]=key.split("|");
-     if(Number(d)!==day||pid==="chorizo")continue;
-     if(proteinById.get(pid)?.origin==="cerdo")return service as MainService;
-   }
-   return null;
- };
- const canPlace=(pid:string,s:{weekday:Weekday;service:MainService})=>{
-   if((remaining.get(pid)??0)<=0)return false;
-   // Cruce de semana: la proteína del Día 7 anterior no se repite el Día 1.
-   if(s.weekday===firstCycleDay&&blockedFirstDay.has(pid))return false;
-   // El Día 1 siguiente siempre lleva Pollo: no se programa Pollo el Día 7.
-   if(s.weekday===lastCycleDay&&pid==="pollo")return false;
-   if(dayProteins.get(s.weekday)?.has(pid))return false;
-   if(adjacent(pid,s.weekday))return false;
-   const protein=proteinById.get(pid); if(!protein)return false;
-   if(pid==="chorizo")return true;
-   const n=dayOrigins.get(s.weekday)?.get(protein.origin)??0;
-   if(n===0)return true;
-   if(protein.origin==="cerdo"&&n===1&&porkExceptionUsed<1){
-     const otherService=existingPorkService(s.weekday);
-     return !!otherService&&new Set([otherService,s.service]).has("breakfast")&&new Set([otherService,s.service]).has("dinner")&&otherService!==s.service;
-   }
-   return false;
- };
- const place=(pid:string,s:{weekday:Weekday;service:MainService})=>{
-   assigned.set(`${s.weekday}|${s.service}`,pid);
-   remaining.set(pid,(remaining.get(pid)??0)-1);
-   const ps=dayProteins.get(s.weekday)??new Set<string>();ps.add(pid);dayProteins.set(s.weekday,ps);
-   if(pid!=="chorizo"){
-     const origin=proteinById.get(pid)!.origin;
-     const os=dayOrigins.get(s.weekday)??new Map<string,number>();
-     const old=os.get(origin)??0;os.set(origin,old+1);dayOrigins.set(s.weekday,os);
-     if(origin==="cerdo"&&old===1)porkExceptionUsed++;
-   }
- };
- const unplace=(pid:string,s:{weekday:Weekday;service:MainService})=>{
-   assigned.delete(`${s.weekday}|${s.service}`);
-   remaining.set(pid,(remaining.get(pid)??0)+1);
-   dayProteins.get(s.weekday)?.delete(pid);
-   if(pid!=="chorizo"){
-     const origin=proteinById.get(pid)!.origin;
-     const os=dayOrigins.get(s.weekday)!;
-     const old=os.get(origin)??1;
-     if(origin==="cerdo"&&old===2)porkExceptionUsed--;
-     if(old<=1)os.delete(origin);else os.set(origin,old-1);
-   }
- };
- const feasible=()=>{
-   for(const [pid,n] of remaining){
-     if(n<=0)continue;
-     let capacity=0;
-     for(const s of slots){
-       if(assigned.has(`${s.weekday}|${s.service}`))continue;
-       if(s.proteins.includes(pid))capacity++;
+ /**
+  * Reparto de las proteínas de un día entre desayuno, almuerzo y cena. Devuelve null si no caben:
+  * cada servicio debe admitir su proteína y, si coinciden dos de cerdo, solo pueden ir en desayuno y cena.
+  */
+ const assignServices=(day:Weekday,list:string[],pick=false):Map<MainService,string>|null=>{
+   const origins=new Map<string,number>();
+   for(const pid of list){if(pid==="chorizo")continue;const o=proteinById.get(pid)!.origin;origins.set(o,(origins.get(o)??0)+1);}
+   for(const [origin,n] of origins)if(n>1&&(origin!=="cerdo"||n>2))return null;
+   const porkPair=(origins.get("cerdo")??0)===2;
+   const found:Map<MainService,string>[]=[];
+   const walk=(i:number,used:Map<MainService,string>)=>{
+     if(found.length&&!pick)return;
+     if(i===list.length){
+       if(porkPair){const where=[...used.entries()].filter(([,pid])=>isPork(pid)).map(([service])=>service);if(!(where.includes("breakfast")&&where.includes("dinner")))return;}
+       found.push(new Map(used));return;
      }
-     if(capacity<n)return false;
+     for(const service of SERVICES){
+       if(used.has(service)||!allowed.get(`${day}|${service}`)?.has(list[i]))continue;
+       used.set(service,list[i]);walk(i+1,used);used.delete(service);
+     }
+   };
+   walk(0,new Map());
+   if(!found.length)return null;
+   return pick&&rng?found[Math.floor(rng()*found.length)]:found[0];
+ };
+
+ const dayList=new Map<Weekday,string[]>(DAYS.map(d=>[d,[]]));
+ const porkDoubles=()=>DAYS.filter(d=>dayList.get(d)!.filter(isPork).length===2).length;
+ const fits=(pid:string,day:Weekday)=>{
+   const list=dayList.get(day)!;
+   if(list.length>=3||list.includes(pid))return false;
+   if(day===firstCycleDay&&blockedFirstDay.has(pid))return false;   // cruce de semana: la proteína del Día 7 anterior no se repite el Día 1
+   if(day===lastCycleDay&&pid==="pollo")return false;                // el Día 1 siguiente siempre lleva pollo
+   return assignServices(day,[...list,pid])!==null;
+ };
+
+ // Bloqueados: su proteína ya ocupa ese día.
+ const remaining=new Map(targets);
+ for(const [key,pid] of lockedMap){
+   if(!targets.has(pid))continue;
+   const day=Number(key.split("|")[0]) as Weekday;
+   if(!dayList.get(day)!.includes(pid)){dayList.get(day)!.push(pid);remaining.set(pid,(remaining.get(pid)??0)-1);}
+ }
+ for(const d of DAYS)if(!assignServices(d,dayList.get(d)!))throw new Error(`Los platos bloqueados del día ${d} no caben en sus servicios.`);
+
+ /** Conjuntos de días posibles para una proteína: sin días contiguos en ninguna recepción (salvo huevo). */
+ const daySets=(pid:string,n:number):Weekday[][]=>{
+   const placed=DAYS.filter(d=>dayList.get(d)!.includes(pid));
+   const candidates=DAYS.filter(d=>!placed.includes(d)&&SERVICES.some(s=>allowed.get(`${d}|${s}`)?.has(pid)));
+   const out:Weekday[][]=[];
+   const build=(start:number,chosen:Weekday[])=>{
+     if(chosen.length===n){out.push([...chosen]);return;}
+     for(let i=start;i<candidates.length;i++){
+       const d=candidates[i];
+       if(pid!=="huevo"&&[...placed,...chosen].some(o=>near(o,d)))continue;
+       chosen.push(d);build(i+1,chosen);chosen.pop();
+     }
+   };
+   build(0,[]);
+   if(pid==="pollo"&&!placed.includes(firstCycleDay))return out.filter(set=>set.includes(firstCycleDay));
+   return out;
+ };
+
+ const pending=[...remaining.entries()].filter(([,n])=>n>0).map(([pid,n])=>({pid,n,sets:daySets(pid,n)}));
+ for(const x of pending)if(!x.sets.length)throw new Error(`No hay días válidos para ${proteinById.get(x.pid)?.name??x.pid} con las cuotas y reglas actuales.`);
+ // Primero las proteínas con menos alternativas (domingo fijo, fritada, pollo del Día 1…).
+ pending.sort((a,b)=>a.sets.length-b.sets.length||b.n-a.n||a.pid.localeCompare(b.pid));
+ if(rng)for(const x of pending)x.sets=x.sets.map(set=>({set,k:rng()})).sort((a,b)=>a.k-b.k).map(x=>x.set);
+
+ const solve=(i:number):boolean=>{
+   if(i===pending.length)return DAYS.every(d=>dayList.get(d)!.length===3)&&dayList.get(firstCycleDay)!.includes("pollo");
+   const {pid}=pending[i];
+   for(const set of pending[i].sets){
+     if(!set.every(d=>fits(pid,d)))continue;
+     for(const d of set)dayList.get(d)!.push(pid);
+     if(porkDoubles()<=RULES.PORK_EXCEPTIONS_ALLOWED&&roomLeft(i+1)&&solve(i+1))return true;
+     for(const d of set){const list=dayList.get(d)!;list.splice(list.indexOf(pid),1);}
    }
-   if(!chickenOnFirstDay()){
-     if((remaining.get("pollo")??0)<=0)return false;
-     const possible=slots.some(s=>s.weekday===firstCycleDay&&!assigned.has(`${s.weekday}|${s.service}`)&&s.proteins.includes("pollo"));
-     if(!possible)return false;
+   return false;
+ };
+ /** Poda: a cada proteína pendiente le deben quedar suficientes días donde todavía cabe. */
+ const roomLeft=(from:number)=>{
+   for(let j=from;j<pending.length;j++){
+     const {pid,n}=pending[j];
+     if(DAYS.filter(d=>fits(pid,d)).length<n)return false;
    }
    return true;
  };
- const solve=(i:number):boolean=>{
-   if(i===slots.length)return [...remaining.values()].every(n=>n===0)&&chickenOnFirstDay();
-   const s=slots[i], key=`${s.weekday}|${s.service}`;
-   if(assigned.has(key))return solve(i+1);
-   const options=s.proteins.filter(pid=>canPlace(pid,s)).sort((a,b)=>{
-     if(s.weekday===firstCycleDay&&a==="pollo"&&b!=="pollo")return -1;
-     if(s.weekday===firstCycleDay&&b==="pollo"&&a!=="pollo")return 1;
-     return (remaining.get(b)??0)-(remaining.get(a)??0) || tieKey(`p|${key}|${a}`)-tieKey(`p|${key}|${b}`);
-   });
-   for(const pid of options){place(pid,s);if(feasible()&&solve(i+1))return true;unplace(pid,s);}
-   return false;
- };
  if(!solve(0))throw new Error("No existe una distribución válida de las 21 proteínas con las cuotas y reglas actuales, incluyendo Pollo en el primer día posterior a recepción, separación entre días contiguos y la repetición diaria de cerdo únicamente en desayuno + cena.");
- return [...assigned.entries()].map(([key,proteinId])=>{const [d,s]=key.split("|");return{weekday:Number(d) as Weekday,service:s as MainService,proteinId};});
+
+ const plan:ProteinSlot[]=[];
+ for(const d of DAYS){
+   const byService=assignServices(d,dayList.get(d)!,true);
+   if(!byService)throw new Error(`No se pudo repartir las proteínas del día ${d} entre sus servicios.`);
+   for(const [service,proteinId] of byService)plan.push({weekday:d,service,proteinId});
+ }
+ return plan;
 }

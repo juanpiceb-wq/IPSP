@@ -1,4 +1,4 @@
-import { addDays, isoWeekMonday, toISODate } from "./dates";
+import { addDays, isoWeekMonday, toISODate, weekOfUtcDate } from "./dates";
 import { cyclePosition } from "./rules";
 import { WEEKDAYS } from "./types";
 import type { MenuItem, Weekday } from "./types";
@@ -37,21 +37,16 @@ export interface CalendarDay {
   items: MenuItem[];
 }
 
-/** Semana ISO anterior, calculada en UTC para no depender de la zona horaria del navegador. */
+/** Semana anterior, calculada en UTC para no depender de la zona horaria del navegador. */
 export function previousIsoWeek(year: number, week: number): { year: number; week: number } {
-  return isoWeekOfUtc(addDays(isoWeekMonday(year, week), -7));
+  return weekOfUtcDate(addDays(isoWeekMonday(year, week), -7));
 }
 
 export function isoWeekOfUtc(date: Date): { year: number; week: number } {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-  return { year: d.getUTCFullYear(), week };
+  return weekOfUtcDate(date);
 }
 
-/** Lunes y domingo calendario de la semana ISO. */
+/** Lunes y domingo calendario de la semana. */
 export function calendarRange(year: number, week: number): { start: string; end: string } {
   const monday = isoWeekMonday(year, week);
   return { start: toISODate(monday), end: toISODate(addDays(monday, 6)) };

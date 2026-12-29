@@ -1,23 +1,44 @@
 import type { Weekday } from "./types";
 
-/** Lunes de la semana ISO indicada. */
+/**
+ * Calendario de semanas de la operación: la semana va de lunes a domingo y la semana 1 es la
+ * que contiene el 1 de enero. Coincide con el calendario ISO durante todo 2026 (52 semanas);
+ * en 2027 la semana 1 va del 28 de diciembre de 2026 al 3 de enero de 2027, que ISO numeraría
+ * como semana 53 de 2026. Los nombres isoWeek* se conservan por compatibilidad.
+ */
+const WEEK_MS = 7 * 86400000;
+
+/** Lunes de la semana 1 del año: el lunes de la semana que contiene el 1 de enero. */
+function firstWeekMonday(year: number): Date {
+  const dow = new Date(Date.UTC(year, 0, 1)).getUTCDay() || 7; // 1..7 (lunes..domingo)
+  return new Date(Date.UTC(year, 0, 2 - dow));
+}
+
+/** Lunes de la semana indicada. */
 export function isoWeekMonday(year: number, week: number): Date {
-  const simple = new Date(Date.UTC(year, 0, 1 + (week - 1) * 7));
-  const dow = simple.getUTCDay() || 7; // 1..7 (lunes..domingo)
-  const monday = new Date(simple);
-  // Si la fecha base cae de viernes a domingo, la semana ISO empieza el lunes siguiente
-  // (p. ej. 2027 empieza en viernes: la semana 1 arranca el lunes 4 de enero).
-  monday.setUTCDate(dow <= 4 ? simple.getUTCDate() - dow + 1 : simple.getUTCDate() + 8 - dow);
+  const monday = firstWeekMonday(year);
+  monday.setUTCDate(monday.getUTCDate() + (week - 1) * 7);
   return monday;
 }
 
+/** Año y semana de una fecha expresada en UTC. El año lo define el domingo de esa semana. */
+export function weekOfUtcDate(date: Date): { year: number; week: number } {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  d.setUTCDate(d.getUTCDate() + 1 - (d.getUTCDay() || 7)); // lunes de la semana
+  const sunday = new Date(d);
+  sunday.setUTCDate(sunday.getUTCDate() + 6);
+  const year = sunday.getUTCFullYear();
+  return { year, week: Math.round((d.getTime() - firstWeekMonday(year).getTime()) / WEEK_MS) + 1 };
+}
+
+/** Año y semana de una fecha local (la del servidor o del navegador). */
 export function isoWeekOf(date: Date): { year: number; week: number } {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
-  return { year: d.getUTCFullYear(), week };
+  return weekOfUtcDate(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())));
+}
+
+/** Número corrido de semana: la diferencia entre dos valores es la cantidad real de semanas, también entre años. */
+export function weekSerial(year: number, week: number): number {
+  return Math.round(isoWeekMonday(year, week).getTime() / WEEK_MS);
 }
 
 export function addDays(date: Date, days: number): Date {
